@@ -1,0 +1,64 @@
+PIPELINE MICROSOFT FABRIC · LA SALLE DE CRISE · PARIS · TOUTES LES VALEURS À COLLER
+=================================================
+
+[Espace de travail]  Fabric_Pipeline_19
+[Lakehouse]          LH_Paris
+[Entrepôt]           WH_Paris
+
+----- PIPELINE ENFANT : PL_Paris_Load -----
+
+[Get EBA] Connexion HTTP, URL de base
+https://www.eba.europa.eu/assets/st25/download_data/765341/
+[Get EBA] Nom de la connexion
+CN_EBA
+[Get EBA] URL relative
+Figure_10_Bank_level_depletion.csv
+[Get EBA] Format : Texte délimité · Première ligne comme en-tête : NON · Encodage : UTF-8
+[Get EBA] Table de destination
+eba_stress
+
+[Get ECB] Connexion HTTP, URL de base
+https://www.bankingsupervision.europa.eu/
+[Get ECB] Nom de la connexion
+CN_BCE_SSM
+[Get ECB] URL relative
+ecb/pub/pdf/ssm.2025_Stress_Test_Individual_bank-level_results_202508.en.xlsx
+[Get ECB] Format : Binaire
+[Get ECB] Destination : LH_Paris · Fichiers · dossier
+bce
+[Get ECB] Nom du fichier
+ecb_stress_2025.xlsx
+
+[Load ECB] Source : LH_Paris · Fichiers · bce/ecb_stress_2025.xlsx · Format : Excel · Nom de la feuille
+SSM Banks Results
+[Load ECB] Paramètres du format · Plage
+B5:T49
+[Load ECB] Première ligne comme en-tête : NON · Compression : aucune
+[Load ECB] Table de destination
+ecb_stress
+
+[Sync LH] Refresh SQL endpoint sur LH_Paris · flèches vertes depuis Get EBA et Load ECB
+
+----- PIPELINE PARENT : PL_Paris -----
+
+[Paramètre] nom : top_n · type : Int · valeur par défaut : 5
+
+[Load sources] Invoke pipeline → PL_Paris_Load · Attendre la fin : OUI
+
+[Rank banks] Stored procedure · WH_Paris · procédure
+dbo.usp_stress_rank
+[Rank banks] Paramètre de procédure : nom top · type Int32 · valeur (contenu dynamique)
+@pipeline().parameters.top_n
+
+[Read verdict] Lookup · WH_Paris · Requête
+SELECT subject, html, msg FROM dbo.stress_verdict
+[Read verdict] Première ligne uniquement : OUI
+
+[Mail crisis desk] Office 365 Outlook · À : votre adresse
+[Mail crisis desk] Objet (contenu dynamique)
+@activity('Read verdict').output.firstRow.subject
+[Mail crisis desk] Corps (contenu dynamique, avec les accolades)
+@{activity('Read verdict').output.firstRow.html}
+
+----- RÉSULTAT ATTENDU (msg) -----
+64 banques, perte moyenne 370 pb, 17 au-delà de 500 pb. La plus touchée : BofA Securities Europe SA (FR), 1263 pb. Pays le plus exposé : FR, 647 pb sur 8 banques. BCE : 8 banques moyennes sur 45 au-delà de 900 pb, dont Bpifrance.
